@@ -43,6 +43,23 @@ function makeRandomPassword() {
   return $pass;
 }
 
+// A session token account's password; the same HMAC rule as dbutils' token_account_password().
+function token_account_password( $role, $db, $dbpasswd )
+{
+  return substr( hash_hmac( 'sha256', "us3-token-$role:$db", (string) $dbpasswd ), 0, 32 );
+}
+
+// The config values that point the issuer and the save executable at their accounts.
+function token_config_values( $db, $dbuser, $dbpasswd )
+{
+  return array(
+    'lims_token_issuer_user'     => $dbuser . '_tokiss',
+    'lims_token_issuer_password' => token_account_password( 'issuer', $db, $dbpasswd ),
+    'token_save_user'            => $dbuser . '_toksave',
+    'token_save_password'        => token_account_password( 'consumer', $db, $dbpasswd )
+  );
+}
+
 // The SQL that makes a new instance's session token accounts and registers the issuer, as dbutils' token_account_statements()
 // does for an upgrade. The names are <dbuser>_tokiss and <dbuser>_toksave; each password is the first 32 hex digits of
 // HMAC-SHA256( key = the instance account's password, message = "us3-token-<role>:<database>" ).
@@ -58,7 +75,7 @@ function token_account_sql( $db, $dbuser, $dbpasswd )
   $sql    = '';
   foreach ( array( 'issuer' => array( $dbuser . '_tokiss', $issuer ), 'consumer' => array( $dbuser . '_toksave', $saver ) ) as $role => $a )
   {
-    $pw = substr( hash_hmac( 'sha256', "us3-token-$role:$db", (string) $dbpasswd ), 0, 32 );
+    $pw = token_account_password( $role, $db, $dbpasswd );
     foreach ( array( 'localhost', '%' ) as $host )
     {
       $acct = "'" . $q( $a[ 0 ] ) . "'@'$host'";

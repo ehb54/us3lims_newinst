@@ -131,5 +131,37 @@ foreach ( [ 'first load', 'second load' ] as $round ) {
 }
 @unlink( $file );
 
+## The values written to the instance configuration are the accounts' real credentials
+$cfg = token_config_values( $db, $owner, 'owner-pw' );
+check( array_keys( $cfg ) === [ 'lims_token_issuer_user', 'lims_token_issuer_password', 'token_save_user', 'token_save_password' ],
+       'the configuration gets the issuer and save account values' );
+check( (bool) @mysqli_connect( '127.0.0.1', $cfg[ 'lims_token_issuer_user' ], $cfg[ 'lims_token_issuer_password' ], $db, $port ),
+       'the configured issuer credentials connect' );
+check( (bool) @mysqli_connect( '127.0.0.1', $cfg[ 'token_save_user' ], $cfg[ 'token_save_password' ], $db, $port ),
+       'the configured save credentials connect' );
+$wrong = true;
+try {
+    $wrong = (bool) @mysqli_connect( '127.0.0.1', $cfg[ 'token_save_user' ], $cfg[ 'lims_token_issuer_password' ], $db, $port );
+} catch ( mysqli_sql_exception $e ) {
+    $wrong = false;
+}
+check( !$wrong, 'the issuer password does not open the save account' );
+check( strlen( $sql ) > 0 && strpos( $sql, $cfg[ 'token_save_password' ] ) !== false, 'the SQL and the configuration use the same passwords' );
+
+## The same values are accepted by the dbinst loader's overlay check, when a dbinst checkout is named
+$loader = ( getenv( 'DBINST_DIR' ) ?: '' ) . '/lib/dbinst_config_loader.php';
+if ( is_readable( $loader ) ) {
+    require_once $loader;
+    $rej = '';
+    try {
+        us3_dbinst_config_validate_values( $cfg, [], us3_dbinst_config_overlay_optional_types(), 'overlay' );
+    } catch ( Throwable $e ) {
+        $rej = $e->getMessage();
+    }
+    check( $rej === '', 'the loader allows the configuration values', $rej );
+} else {
+    echo "skip the loader check: DBINST_DIR does not name a dbinst checkout\n";
+}
+
 echo $failures ? "\n$failures FAILED\n" : "\nall passed\n";
 exit( $failures ? 1 : 0 );

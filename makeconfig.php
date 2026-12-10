@@ -113,7 +113,8 @@ if ( $base_overlay_mode )
     // The pages connect as the restricted web account the database script made (tools/web_runtime_account.sh
     // in us3_sql); dbusername and dbpasswd stay the instance owner's, which the upgrade tools read.
     'web_dbusername' => $new_dbuser . '_web',
-    'web_dbpasswd'   => substr( hash_hmac( 'sha256', "us3-web:$new_dbname", $new_dbpasswd ), 0, 32 )
+    'web_dbpasswd'   => substr( hash_hmac( 'sha256', "us3-web:$new_dbname", $new_dbpasswd ), 0, 32 ),
+    // The token issuer's and the save executable's accounts, made by create_instance.php, are added below.
     // enable_GMP/enable_PAM deliberately NOT written here: they are
     // optional overlay keys (us3_dbinst_config_overlay_optional_types(),
     // dbinst's dbinst_config_loader.php) precisely so an instance can
@@ -127,7 +128,7 @@ if ( $base_overlay_mode )
     // generator just below has no base to inherit from at all -- its own
     // hardcoded false is that format's only sensible default, not a
     // precedent to copy here.
-  );
+  ) + token_config_values( $new_dbname, $new_dbuser, $new_dbpasswd );
 
   $written = us3_newinst_write_base_overlay(
     $new_dbname, $overlay_values, $config_root, $dbinst_dir );
@@ -152,7 +153,8 @@ $v = array_map( function( $s ) { return var_export( (string) $s, true ); }, arra
   'data_dir'       => "$dest_path$new_dbname/data/",
   'last_update'    => $today,
   'copyright_date' => $year,
-  'site_author'    => instance_site_author( isset( $site_author ) ? $site_author : '' ) ) );
+  'site_author'    => instance_site_author( isset( $site_author ) ? $site_author : '' ) )
+  + token_config_values( $new_dbname, $new_dbuser, $new_dbpasswd ) );
 
 // create config.php script
 $text = <<<TEXT
@@ -185,6 +187,12 @@ $text = <<<TEXT
 // Secure user credentials
 \$secure_user        = {$v['secure_user']}; # the secure username that UltraScan3 uses
 \$secure_pw          = {$v['secure_pw']};   # the secure password that UltraScan3 uses
+
+// Session token accounts: the issuer and the save executable
+\$lims_token_issuer_user     = {$v['lims_token_issuer_user']};
+\$lims_token_issuer_password = {$v['lims_token_issuer_password']};
+\$token_save_user            = {$v['token_save_user']};
+\$token_save_password        = {$v['token_save_password']};
 
 // Global DB
 \$globaldbuser       = 'gfac';  # the name of the MySQL user
