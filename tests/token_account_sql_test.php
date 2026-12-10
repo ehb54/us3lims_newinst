@@ -123,6 +123,9 @@ foreach ( [ 'first load', 'second load' ] as $round ) {
     $token = bin2hex( random_bytes( 32 ) );
     check( status_of( $iss, "CALL create_session_for( '$guid', '$token', 'oidc', 600 )" ) === 0, "$round: the issuer creates a session" );
     check( errno_of( $con, "CALL get_user_info( '$guid', '$token' )" ) === 0, "$round: the consumer uses the token" );
+    check( errno_of( $con, "CALL get_person_info( '$guid', '$token', 2 )" ) === 0, "$round: the consumer reads the person's own record, as the save executable does" );
+    check( errno_of( $con, "SELECT last_error()" ) === 0 && errno_of( $con, "SELECT last_errno()" ) === 0, "$round: the consumer reads the last error" );
+    check( errno_of( $con, "SELECT last_debug()" ) === 1370, "$round: but no other function (1370)" );
     check( errno_of( $con, "CALL create_session_for( '$guid', '" . bin2hex( random_bytes( 32 ) ) . "', 'oidc', 600 )" ) === 1370,
            "$round: the consumer cannot call create_session_for (1370)" );
     check( errno_of( $con, "CALL create_session( '$guid', 'pw', '" . bin2hex( random_bytes( 32 ) ) . "', 600 )" ) === 1370,

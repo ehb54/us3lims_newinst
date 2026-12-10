@@ -71,7 +71,9 @@ function token_account_sql( $db, $dbuser, $dbpasswd )
                    'delete_buffer', 'delete_analyte', 'get_experiment_info_by_runID', 'new_experiment', 'get_experiment_info',
                    'delete_speedsteps', 'delete_rawData', 'delete_experiment_solutions', 'delete_cell_experiments',
                    'new_cell_experiment', 'new_rawData', 'upload_aucData', 'new_experiment_solution',
-                   'renew_session', 'end_session', 'confirm_password' );
+                   'renew_session', 'end_session', 'confirm_password', 'get_person_info' );
+  // The functions the save executable's database layer reads an error with after a refused call
+  $funcs  = array( 'last_error', 'last_errno' );
   $sql    = '';
   foreach ( array( 'issuer' => array( $dbuser . '_tokiss', $issuer ), 'consumer' => array( $dbuser . '_toksave', $saver ) ) as $role => $a )
   {
@@ -82,6 +84,9 @@ function token_account_sql( $db, $dbuser, $dbpasswd )
       $sql .= "CREATE USER IF NOT EXISTS $acct IDENTIFIED BY '$pw';\nALTER USER $acct IDENTIFIED BY '$pw';\n";
       foreach ( $a[ 1 ] as $routine )
         $sql .= "GRANT EXECUTE ON PROCEDURE `$db`.`$routine` TO $acct;\n";
+      if ( $role === 'consumer' )
+        foreach ( $funcs as $func )
+          $sql .= "GRANT EXECUTE ON FUNCTION `$db`.`$func` TO $acct;\n";
     }
   }
   $sql .= "INSERT IGNORE INTO `$db`.authSessionIssuer ( dbUser ) VALUES ( '" . $q( $dbuser . '_tokiss' ) . "' );\n";
