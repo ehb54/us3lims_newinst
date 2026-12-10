@@ -119,6 +119,8 @@ echo "Metadata status = $status<br />";
         or die("Query failed : $query<br />\n" . mysqli_error($link));
 
   global $sql_dir;
+  $webuser_arg = escapeshellarg( $new_dbuser );
+  $webpw_arg   = escapeshellarg( $new_dbpasswd );
 
   // The grants come first and any error stops the script, so a grant the server refuses
   // leaves no half-made database behind (a database-level grant needs no database yet).
@@ -138,6 +140,17 @@ mysql -u root -p\$DBPW $new_dbname < us3.sql
 mysql -u root -p\$DBPW $new_dbname < us3_procedures.sql
 mysql -u root -p\$DBPW $new_dbname < us3_counter_reset.sql
 mysql -u root -p\$DBPW $new_dbname < us3_row_version_triggers.sql
+
+# The account the web pages connect as: DML on the instance's tables except the account authority columns,
+# which only the account procedures change. It is named {$new_dbuser}_web and its password is derived from
+# the instance account's, so makeconfig.php computes the same one.
+if [ -x tools/web_runtime_account.sh ]; then
+  ( set -o pipefail; MYSQL="mysql -u root -p\$DBPW" tools/web_runtime_account.sh $new_dbname $webuser_arg $webpw_arg | mysql -u root -p\$DBPW )
+else
+  echo "WARNING: $sql_dir/tools/web_runtime_account.sh is missing, so no restricted web account was made." >&2
+  echo "Use a 4.3 us3_sql checkout, then rerun this script, or this instance's pages will not connect." >&2
+  exit 1
+fi
 popd
 
 TEXT;

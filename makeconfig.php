@@ -109,7 +109,11 @@ if ( $base_overlay_mode )
     'secure_user'    => $secure_user,
     'secure_pw'      => $secure_pw,
     'last_update'    => $today,
-    'copyright_date' => $year
+    'copyright_date' => $year,
+    // The pages connect as the restricted web account the database script made (tools/web_runtime_account.sh
+    // in us3_sql); dbusername and dbpasswd stay the instance owner's, which the upgrade tools read.
+    'web_dbusername' => $new_dbuser . '_web',
+    'web_dbpasswd'   => substr( hash_hmac( 'sha256', "us3-web:$new_dbname", $new_dbpasswd ), 0, 32 )
     // enable_GMP/enable_PAM deliberately NOT written here: they are
     // optional overlay keys (us3_dbinst_config_overlay_optional_types(),
     // dbinst's dbinst_config_loader.php) precisely so an instance can
