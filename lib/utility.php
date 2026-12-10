@@ -43,6 +43,35 @@ function makeRandomPassword() {
   return $pass;
 }
 
+// The SQL that makes a new instance's session token accounts and registers the issuer, as dbutils' token_account_statements()
+// does for an upgrade. The names are <dbuser>_tokiss and <dbuser>_toksave; each password is the first 32 hex digits of
+// HMAC-SHA256( key = the instance account's password, message = "us3-token-<role>:<database>" ).
+function token_account_sql( $db, $dbuser, $dbpasswd )
+{
+  $q      = function ( $v ) { return str_replace( array( '\\', "'" ), array( '\\\\', "''" ), (string) $v ); };
+  $issuer = array( 'create_session_for', 'renew_session', 'end_session' );
+  $saver  = array( 'validate_user', 'get_user_info', 'solution_save_capabilities', 'save_solution', 'save_solution_in_import',
+                   'delete_buffer', 'delete_analyte', 'get_experiment_info_by_runID', 'new_experiment', 'get_experiment_info',
+                   'delete_speedsteps', 'delete_rawData', 'delete_experiment_solutions', 'delete_cell_experiments',
+                   'new_cell_experiment', 'new_rawData', 'upload_aucData', 'new_experiment_solution',
+                   'renew_session', 'end_session', 'confirm_password' );
+  $sql    = '';
+  foreach ( array( 'issuer' => array( $dbuser . '_tokiss', $issuer ), 'consumer' => array( $dbuser . '_toksave', $saver ) ) as $role => $a )
+  {
+    $pw = substr( hash_hmac( 'sha256', "us3-token-$role:$db", (string) $dbpasswd ), 0, 32 );
+    foreach ( array( 'localhost', '%' ) as $host )
+    {
+      $acct = "'" . $q( $a[ 0 ] ) . "'@'$host'";
+      $sql .= "CREATE USER IF NOT EXISTS $acct IDENTIFIED BY '$pw';\nALTER USER $acct IDENTIFIED BY '$pw';\n";
+      foreach ( $a[ 1 ] as $routine )
+        $sql .= "GRANT EXECUTE ON PROCEDURE `$db`.`$routine` TO $acct;\n";
+    }
+  }
+  $sql .= "INSERT IGNORE INTO `$db`.authSessionIssuer ( dbUser ) VALUES ( '" . $q( $dbuser . '_tokiss' ) . "' );\n";
+  $sql .= "DELETE FROM `$db`.authSessionIssuer WHERE dbUser = '" . $q( $dbuser . '_toksave' ) . "';\n";
+  return $sql;
+}
+
 // Function to email login information to the administrator
 function email_login_info( $metadataID, $link )
 {
