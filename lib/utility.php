@@ -47,7 +47,7 @@ function makeRandomPassword() {
 function email_login_info( $metadataID, $link )
 {
   $query  = "SELECT admin_fname, admin_lname, dbname, dbhost, limshost, " .
-            "admin_email AS email, admin_pw, " .
+            "admin_email AS email, " .
             "secure_user, secure_pw " .
             "FROM metadata " .
             "WHERE metadataID = $metadataID ";
@@ -60,14 +60,12 @@ function email_login_info( $metadataID, $link )
         $new_dbhost,
         $new_limshost,
         $email,
-        $admin_pw,
         $new_secureuser,
         $new_securepw )   = mysqli_fetch_array( $result );
 
-  // A plain-text mail: the names and password as typed, not HTML-encoded
+  // A plain-text mail: the names as typed, not HTML-encoded. The administrator's password is never mailed.
   $fname    = meta_text( $fname );
   $lname    = meta_text( $lname );
-  $admin_pw = meta_text( $admin_pw );
 
   $hints = <<<TEXT
 Database Setup Information
@@ -80,7 +78,7 @@ Host Address:       $new_dbhost
 
 Admin Investigator Setup Information
 Investigator Email:    $email
-Investigator Password: $admin_pw
+Investigator Password: the one entered in the request form
 
 LIMS Setup
 URL:                https://$new_limshost/$new_dbname
@@ -205,6 +203,22 @@ function meta_text( $stored )
 function meta_html( $stored )
 {
   return htmlspecialchars( meta_text( $stored ), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401 );
+}
+
+// The administrator's password as the metadata table keeps it: a hash, never the text. The text is
+// meta_text() of what meta_value() stored, as setup_DB() has always hashed it.
+function admin_pw_stored( $stored_text )
+{
+  return 'md5:' . md5( meta_text( $stored_text ) );
+}
+
+// The hash setup_DB() puts in the people table, from the value it read and decoded once. A row made
+// before this kept the text as typed, and is hashed as it always was.
+function admin_pw_hash( $decoded )
+{
+  if ( preg_match( '/^md5:([0-9a-f]{32})$/', (string) $decoded, $m ) )
+    return $m[ 1 ];
+  return md5( (string) $decoded );
 }
 
 // Text for a comment line in a generated script or grants file: a line break would end the

@@ -38,7 +38,21 @@ on legacy generation until they are migrated explicitly.
 ## Seeding developer accounts into new instances
 
 `create_instance.php`'s `add_admins()` seeds the UltraScan developer accounts
-into every new instance by default, each with the site's own superuser
-password hash. Set `$seed_developer_accounts = false;` in `config.php` to
-turn this off for a site; the function stays available (unset or `true`
-keeps the existing default behavior).
+(levels 4, 5 and 4) into a new instance only when `config.php` sets
+`$seed_developer_accounts = true;`. It is off by default. The accounts get no
+password (each person sets one with the lost-password page), and an account
+that already has one of the emails is left as it is and reported on the page.
+
+## Files the setup writes
+
+`<db>.sh`, `<db>_grants.sql` and `<db>.txt` hold the new instance's database
+passwords. They are written group-readable only in a directory closed to other
+accounts, and step 2 removes them once the database is set up. The
+administrator's password is kept in the metadata table as a hash and is not in
+the hints file or the mail.
+
+## Credential file
+
+`config.php` reads `~us3/lims/.us3lims-web.ini` when it exists (written by
+`uslims_upgrade.php`), else the host's `.us3lims.ini`. The web file holds the
+`gfac` and `newus3` sections only.

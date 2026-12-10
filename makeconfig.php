@@ -52,7 +52,7 @@ if ( $base_overlay_mode &&
 
 $query  = "SELECT institution, dbuser, dbpasswd, dbhost, " .
           "secure_user, secure_pw, " .
-          "admin_fname, admin_lname, admin_email, admin_pw, lab_contact " .
+          "admin_fname, admin_lname, admin_email, lab_contact " .
           "FROM metadata " .
           "WHERE dbname = '$new_dbname' ";
 
@@ -78,7 +78,6 @@ list( $institution,
       $admin_fname,
       $admin_lname,
       $admin_email,
-      $admin_pw,
       $lab_contact )   = mysqli_fetch_array( $result );
 
 $today  = date("Y\/m\/d");
@@ -164,7 +163,9 @@ $text = <<<TEXT
 
 // No exec(): SELinux denies httpd_t a shell, which left \$cfgfile empty.
 \$us3pwentry         = function_exists( 'posix_getpwnam' ) ? posix_getpwnam( 'us3' ) : false;
-\$cfgfile            = ( \$us3pwentry ? \$us3pwentry['dir'] : '/home/us3' ) . '/lims/.us3lims.ini';
+\$cfgfile            = ( \$us3pwentry ? \$us3pwentry['dir'] : '/home/us3' ) . '/lims/.us3lims-web.ini';
+if ( ! is_readable( \$cfgfile ) )
+  \$cfgfile         = ( \$us3pwentry ? \$us3pwentry['dir'] : '/home/us3' ) . '/lims/.us3lims.ini';
 \$configs            = parse_ini_file( \$cfgfile, true );
 \$org_name           = 'UltraScan3 LIMS portal';
 \$org_site           = {$v['org_site']};
