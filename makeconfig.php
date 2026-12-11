@@ -111,6 +111,7 @@ if ( $base_overlay_mode )
     'copyright_date' => $year,
     // The pages connect as the restricted web account; dbusername and dbpasswd stay the instance owner's.
     'web_dbusername' => $new_dbuser . '_web',
+    // Same derivation as us3_sql's tools/web_runtime_account.sh, dbutils' web_account_password() and the playbooks' overlay-web-account.php.
     'web_dbpasswd'   => substr( hash_hmac( 'sha256', "us3-web:$new_dbname", $new_dbpasswd ), 0, 32 )
     // enable_GMP/enable_PAM deliberately NOT written here: they are
     // optional overlay keys (us3_dbinst_config_overlay_optional_types(),
