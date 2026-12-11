@@ -109,8 +109,7 @@ if ( $base_overlay_mode )
     'secure_pw'      => $secure_pw,
     'last_update'    => $today,
     'copyright_date' => $year,
-    // The pages connect as the restricted web account the database script made (tools/web_runtime_account.sh
-    // in us3_sql); dbusername and dbpasswd stay the instance owner's, which the upgrade tools read.
+    // The pages connect as the restricted web account; dbusername and dbpasswd stay the instance owner's.
     'web_dbusername' => $new_dbuser . '_web',
     'web_dbpasswd'   => substr( hash_hmac( 'sha256', "us3-web:$new_dbname", $new_dbpasswd ), 0, 32 )
     // enable_GMP/enable_PAM deliberately NOT written here: they are
