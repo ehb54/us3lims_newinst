@@ -43,11 +43,62 @@ function makeRandomPassword() {
   return $pass;
 }
 
+// A session token account's password; the same HMAC rule as dbutils' token_account_password().
+function token_account_password( $role, $db, $dbpasswd )
+{
+  return substr( hash_hmac( 'sha256', "us3-token-$role:$db", (string) $dbpasswd ), 0, 32 );
+}
+
+// The config values that point the issuer and the save executable at their accounts.
+function token_config_values( $db, $dbuser, $dbpasswd )
+{
+  return array(
+    'lims_token_issuer_user'     => $dbuser . '_tokiss',
+    'lims_token_issuer_password' => token_account_password( 'issuer', $db, $dbpasswd ),
+    'token_save_user'            => $dbuser . '_toksave',
+    'token_save_password'        => token_account_password( 'consumer', $db, $dbpasswd )
+  );
+}
+
+// The SQL that makes a new instance's session token accounts and registers the issuer, as dbutils' token_account_statements()
+// does for an upgrade. The names are <dbuser>_tokiss and <dbuser>_toksave; each password is the first 32 hex digits of
+// HMAC-SHA256( key = the instance account's password, message = "us3-token-<role>:<database>" ).
+function token_account_sql( $db, $dbuser, $dbpasswd )
+{
+  $q      = function ( $v ) { return str_replace( array( '\\', "'" ), array( '\\\\', "''" ), (string) $v ); };
+  $issuer = array( 'create_session_for', 'renew_session', 'end_session' );
+  $saver  = array( 'validate_user', 'get_user_info', 'solution_save_capabilities', 'save_solution', 'save_solution_in_import',
+                   'delete_buffer', 'delete_analyte', 'get_experiment_info_by_runID', 'new_experiment', 'get_experiment_info',
+                   'delete_speedsteps', 'delete_rawData', 'delete_experiment_solutions', 'delete_cell_experiments',
+                   'new_cell_experiment', 'new_rawData', 'upload_aucData', 'new_experiment_solution',
+                   'renew_session', 'end_session', 'confirm_password', 'get_person_info' );
+  // The functions the save executable's database layer reads an error with after a refused call
+  $funcs  = array( 'last_error', 'last_errno' );
+  $sql    = '';
+  foreach ( array( 'issuer' => array( $dbuser . '_tokiss', $issuer ), 'consumer' => array( $dbuser . '_toksave', $saver ) ) as $role => $a )
+  {
+    $pw = token_account_password( $role, $db, $dbpasswd );
+    foreach ( array( 'localhost', '%' ) as $host )
+    {
+      $acct = "'" . $q( $a[ 0 ] ) . "'@'$host'";
+      $sql .= "CREATE USER IF NOT EXISTS $acct IDENTIFIED BY '$pw';\nALTER USER $acct IDENTIFIED BY '$pw';\n";
+      foreach ( $a[ 1 ] as $routine )
+        $sql .= "GRANT EXECUTE ON PROCEDURE `$db`.`$routine` TO $acct;\n";
+      if ( $role === 'consumer' )
+        foreach ( $funcs as $func )
+          $sql .= "GRANT EXECUTE ON FUNCTION `$db`.`$func` TO $acct;\n";
+    }
+  }
+  $sql .= "INSERT IGNORE INTO `$db`.authSessionIssuer ( dbUser ) VALUES ( '" . $q( $dbuser . '_tokiss' ) . "' );\n";
+  $sql .= "DELETE FROM `$db`.authSessionIssuer WHERE dbUser = '" . $q( $dbuser . '_toksave' ) . "';\n";
+  return $sql;
+}
+
 // Function to email login information to the administrator
 function email_login_info( $metadataID, $link )
 {
   $query  = "SELECT admin_fname, admin_lname, dbname, dbhost, limshost, " .
-            "admin_email AS email, admin_pw, " .
+            "admin_email AS email, " .
             "secure_user, secure_pw " .
             "FROM metadata " .
             "WHERE metadataID = $metadataID ";
@@ -60,14 +111,12 @@ function email_login_info( $metadataID, $link )
         $new_dbhost,
         $new_limshost,
         $email,
-        $admin_pw,
         $new_secureuser,
         $new_securepw )   = mysqli_fetch_array( $result );
 
-  // A plain-text mail: the names and password as typed, not HTML-encoded
+  // A plain-text mail: the names as typed, not HTML-encoded. The administrator's password is never mailed.
   $fname    = meta_text( $fname );
   $lname    = meta_text( $lname );
-  $admin_pw = meta_text( $admin_pw );
 
   $hints = <<<TEXT
 Database Setup Information
@@ -80,7 +129,7 @@ Host Address:       $new_dbhost
 
 Admin Investigator Setup Information
 Investigator Email:    $email
-Investigator Password: $admin_pw
+Investigator Password: the one entered in the request form
 
 LIMS Setup
 URL:                https://$new_limshost/$new_dbname
@@ -205,6 +254,22 @@ function meta_text( $stored )
 function meta_html( $stored )
 {
   return htmlspecialchars( meta_text( $stored ), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401 );
+}
+
+// The administrator's password as the metadata table keeps it: a hash, never the text. The text is
+// meta_text() of what meta_value() stored, as setup_DB() has always hashed it.
+function admin_pw_stored( $stored_text )
+{
+  return 'md5:' . md5( meta_text( $stored_text ) );
+}
+
+// The hash setup_DB() puts in the people table, from the value it read and decoded once. A row made
+// before this kept the text as typed, and is hashed as it always was.
+function admin_pw_hash( $decoded )
+{
+  if ( preg_match( '/^md5:([0-9a-f]{32})$/', (string) $decoded, $m ) )
+    return $m[ 1 ];
+  return md5( (string) $decoded );
 }
 
 // Text for a comment line in a generated script or grants file: a line break would end the

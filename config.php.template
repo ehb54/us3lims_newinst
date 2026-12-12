@@ -10,7 +10,8 @@
 // an Enforcing appliance, leaving $us3base empty and breaking every login.
 $us3pwentry         = function_exists( 'posix_getpwnam' ) ? posix_getpwnam( 'us3' ) : false;
 $us3base            = ( $us3pwentry ? $us3pwentry['dir'] : '/home/us3' ) . '/lims/';
-$cfgfile            = $us3base . '.us3lims.ini';
+// The web credential file holds only what the web tier needs; hosts that have not made one still read the host file
+$cfgfile            = is_readable( $us3base . '.us3lims-web.ini' ) ? $us3base . '.us3lims-web.ini' : $us3base . '.us3lims.ini';
 $configs            = parse_ini_file( $cfgfile, true );
 $org_name           = 'UltraScan3 LIMS New Instance Setup'; # CHANGE-ME: your organization's name
 $org_site           = 'CHANGE-ME.example.org/uslims3_newlims';
@@ -60,11 +61,11 @@ $last_update        = '2020/05/03'; # the date the website was last updated
 $copyright_date     = '2020'; # copyright date
 $current_year       = date( 'Y' );
 
-// create_instance.php's add_admins() seeds the UltraScan developer accounts
-// into every new instance by default, each with the site's own superuser
-// password hash -- a site can turn that off here instead, without losing
-// the function.
-$seed_developer_accounts = true;
+// create_instance.php's add_admins() can seed the UltraScan developer accounts
+// (levels 4, 5 and 4) into a new instance. Off unless set to true; the accounts get
+// no password (each person sets one with the lost-password page), and an account that
+// already has one of the emails is left as it is.
+$seed_developer_accounts = false;
 
 //////////// End of user specific configuration
 

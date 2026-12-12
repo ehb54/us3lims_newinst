@@ -195,7 +195,7 @@ function do_update()
   if ( empty( $message ) )
   {
     $admin_pw_text    = ( empty( $admin_pw1 ) ) 
-                      ? "" : "admin_pw = '$admin_pw1', ";
+                      ? "" : "admin_pw = '" . admin_pw_stored( $admin_pw1 ) . "', ";
 
     $query = "UPDATE metadata " .
              "SET institution  = '$institution', " .
@@ -560,7 +560,7 @@ function login_info()
   }
 
   $query  = "SELECT institution, inst_abbrev, dbname, dbuser, dbpasswd, dbhost, limshost, " .
-            "admin_email, admin_pw, " .
+            "admin_email, " .
             "secure_user, secure_pw " .
             "FROM metadata " .
             "WHERE metadataID = $metadataID ";
@@ -575,7 +575,6 @@ function login_info()
         $new_dbhost,
         $new_limshost,
         $admin_email,
-        $admin_pw,
         $new_secureuser,
         $new_securepw )   = mysqli_fetch_array( $result );
 
@@ -601,6 +600,8 @@ mysqladmin \${LOGIN} CREATE $new_dbname
 pushd $sql_dir
 mysql \${LOGIN} $new_dbname < us3.sql
 mysql \${LOGIN} $new_dbname < us3_procedures.sql
+mysql \${LOGIN} $new_dbname < us3_counter_reset.sql
+mysql \${LOGIN} $new_dbname < us3_row_version_triggers.sql
 popd
 TEXT;
 
@@ -630,7 +631,7 @@ Host Address:       $new_dbhost
 
 Admin Investigator Setup Information
 Investigator Email:    $admin_email
-Investigator Password: $admin_pw
+Investigator Password: the one entered in the request form
 
 LIMS Setup
 URL:                https://$new_limshost/$new_dbname
