@@ -206,8 +206,9 @@ TEXT;
   file_put_contents( $instance_dir . $new_scriptfile, $script );
   file_put_contents( $instance_dir . $new_hintsfile,  $hints  );
   file_put_contents( $instance_dir . $new_grantsfile, $grants );
+  umask( 0077 );
   file_put_contents( $instance_dir . $new_tokenfile, token_account_sql( $new_dbname, $new_dbuser, $new_dbpasswd ) );
-  chmod( $instance_dir . $new_tokenfile, 0600 );
+  umask( 0027 );
   chmod( $instance_dir . $new_scriptfile, 0750 );
   chmod( $instance_dir . $new_hintsfile,  0640 );
   chmod( $instance_dir . $new_grantsfile, 0640 );
@@ -350,7 +351,7 @@ TEXT;
   umask( $old_umask );
 
   // The database exists, so the files that carried its passwords are not needed any more
-  foreach ( array( $new_dbname . '.sh', $new_dbname . '_grants.sql', $new_dbname . '.txt' ) as $step1_file )
+  foreach ( array( $new_dbname . '.sh', $new_dbname . '_grants.sql', $new_dbname . '.txt', $new_dbname . '_token_accounts.sql' ) as $step1_file )
     if ( is_file( $instance_dir . $step1_file ) )
       @unlink( $instance_dir . $step1_file );
 
