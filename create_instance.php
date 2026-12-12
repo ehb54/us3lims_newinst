@@ -337,9 +337,12 @@ echo "setting default cluster authorizations"
 echo php ~us3/lims/bin/set_cluster_authorizations.php $new_dbname updatepeople
 php ~us3/lims/bin/set_cluster_authorizations.php $new_dbname updatepeople
 
-echo "restarting services for enabling of autoflow"
-echo php ~us3/lims/bin/services.php restart
-php ~us3/lims/bin/services.php restart
+# The gridctl services find a new database only at start (submission and autoflow). They run
+# through the us3-listen unit, which root restarts; services.php run here, as us3, would leave
+# the unit's state behind (ultrascan-tickets#1409).
+echo
+echo "Now restart the gridctl services as root, so submission and autoflow find $new_dbname:"
+echo "  systemctl restart us3-listen"
 TEXT;
 
   global $output_dir;
@@ -381,6 +384,11 @@ TEXT;
     <tr><th>Global DB name:</th><td>$globaldbname</td></tr>
     <tr><th>Global DB host:</th><td>$globaldbhost</td></tr>
   </table>
+
+  <p>Then, as root, restart the gridctl services, so that submission and autoflow
+     find the new database: <code>systemctl restart us3-listen</code>. Don&rsquo;t
+     restart them with services.php by hand, which leaves the us3-listen unit
+     marked active.</p>
 
   <p>The database instance has been created.</p>
 
