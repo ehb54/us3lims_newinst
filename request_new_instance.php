@@ -286,9 +286,9 @@ echo<<<HTML
   <img src='create_captcha.php' alt='Captcha image' />
 
   <form action="{$_SERVER['PHP_SELF']}" method="post">
-    <h3>Please enter the code above to proceed to new instance request</h3>
+    <h3><label for="instance-request-code">Please enter the code above to proceed to new instance request</label></h3>
 
-    <p><input type='text' name='captcha' size='40' maxlength='10' /></p>
+    <p><input type='text' name='captcha' id='instance-request-code' size='40' maxlength='10' /></p>
 
     <p><input type='submit' name='enter_request' value='Enter Request' />
        <input type='reset' /></p>
