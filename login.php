@@ -25,12 +25,12 @@ echo<<<HTML
 
   <form method='post' action='checkuser.php'>
     <table cellspacing='0' cellpadding='7'>
-      <tr><td>E-Mail Address:</td>
-          <td><input type='text' name='email' maxlength='64' size='20'
+      <tr><td><label for="email">E-Mail Address:</label></td>
+          <td><input type='text' name='email' id='email' maxlength='64' size='20'
                      class='w-20em' /></td></tr>
 
-      <tr><td>Password:</td>
-          <td><input type='password' name='password' maxlength='32'
+      <tr><td><label for="password">Password:</label></td>
+          <td><input type='password' name='password' id='password' maxlength='32'
                      size='20' class='w-20em'/></td></tr>
 
       <tr><td><input type='submit' name='Submit' value='Sign In'/></td></tr>
