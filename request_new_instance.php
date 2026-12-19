@@ -130,7 +130,7 @@ function do_create()
              "admin_fname  = '$admin_fname', " .
              "admin_lname  = '$admin_lname', " .
              "admin_email  = '$req_admin_email', " .
-             "admin_pw  = '$admin_pw1', " .
+             "admin_pw  = '" . admin_pw_stored( $admin_pw1 ) . "', " .
              "lab_name  = '$lab_name', " .
              "lab_contact  = '$lab_contact', " .
              "location = '$location', " .

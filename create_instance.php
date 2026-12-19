@@ -84,7 +84,7 @@ echo "MetadataID = $metadataID<br />";
 echo "Metadata status = $status<br />";
 
   $query  = "SELECT institution, inst_abbrev, dbname, dbuser, dbpasswd, dbhost, limshost, " .
-            "admin_email, admin_pw " .
+            "admin_email " .
             "FROM metadata " .
             "WHERE metadataID = $metadataID ";
   $result = mysqli_query($link,$query) 
@@ -97,18 +97,17 @@ echo "Metadata status = $status<br />";
         $new_dbpasswd,
         $new_dbhost,
         $new_limshost,
-        $admin_email,
-        $admin_pw )   = mysqli_fetch_array( $result );
+        $admin_email )   = mysqli_fetch_array( $result );
 
-  // The institution goes into comment lines of the scripts, so no line break; the hints file
-  // is plain text, so the password as typed (as step 2 hashes it), not HTML-encoded
+  // The institution goes into comment lines of the scripts, so no line break. The administrator's
+  // password is kept as a hash and is not written to the hints file.
   $institution    = comment_text( $institution );
-  $admin_pw       = meta_text( $admin_pw );
   $new_secureuser = $inst_abbrev . '_sec';
   $new_securepw   = makeRandomPassword();
   $new_scriptfile = $new_dbname . '.sh';
   $new_grantsfile = $new_dbname . '_grants.sql';
   $new_hintsfile  = $new_dbname . '.txt';
+  $new_tokenfile  = $new_dbname . '_token_accounts.sql';
 
   // Update the database right away with the secure user info
   $query  = "UPDATE metadata SET " .
@@ -119,6 +118,8 @@ echo "Metadata status = $status<br />";
         or die("Query failed : $query<br />\n" . mysqli_error($link));
 
   global $sql_dir;
+  $webuser_arg = escapeshellarg( $new_dbuser );
+  $webpw_arg   = escapeshellarg( $new_dbpasswd );
 
   // The grants come first and any error stops the script, so a grant the server refuses
   // leaves no half-made database behind (a database-level grant needs no database yet).
@@ -136,7 +137,23 @@ mysqladmin -u root -p\$DBPW CREATE $new_dbname
 pushd $sql_dir
 mysql -u root -p\$DBPW $new_dbname < us3.sql
 mysql -u root -p\$DBPW $new_dbname < us3_procedures.sql
+mysql -u root -p\$DBPW $new_dbname < us3_counter_reset.sql
+mysql -u root -p\$DBPW $new_dbname < us3_row_version_triggers.sql
+
+# The account the web pages connect as: DML on the instance's tables except the account authority columns,
+# which only the account procedures change. It is named {$new_dbuser}_web and its password is derived from
+# the instance account's, so makeconfig.php computes the same one.
+if [ -x tools/web_runtime_account.sh ]; then
+  ( set -o pipefail; MYSQL="mysql -u root -p\$DBPW" tools/web_runtime_account.sh $new_dbname $webuser_arg $webpw_arg | mysql -u root -p\$DBPW )
+else
+  echo "WARNING: $sql_dir/tools/web_runtime_account.sh is missing, so no restricted web account was made." >&2
+  echo "Use a 4.3 us3_sql checkout, then rerun this script, or this instance's pages will not connect." >&2
+  exit 1
+fi
 popd
+
+# The session token accounts and the issuer's registration; the file holds their passwords, so it is mode 0600.
+mysql -u root -p\$DBPW $new_dbname < $new_tokenfile
 
 TEXT;
 
@@ -168,7 +185,7 @@ Host Address:       $new_dbhost
 
 Admin Investigator Setup Information
 Investigator Email: $admin_email
-Investigator Password: $admin_pw
+Investigator Password: the one entered in the request form
 
 LIMS URL:              https://$new_limshost/$new_dbname
 TEXT;
@@ -177,15 +194,25 @@ TEXT;
   $current_dir = getcwd();
   chdir( $output_dir );
 
+  // The files hold the instance's database passwords: made with no access for other accounts, in a
+  // directory closed to them. Step 2 removes them once the database is set up.
+  $old_umask = umask( 0027 );
+
   // Let's make sure the instance directory is there
   if ( ! file_exists( $new_dbname ) )
-    mkdir( $new_dbname, 0755 );
+    mkdir( $new_dbname, 0750 );
 
   $instance_dir = $output_dir . $new_dbname . '/';
   file_put_contents( $instance_dir . $new_scriptfile, $script );
   file_put_contents( $instance_dir . $new_hintsfile,  $hints  );
   file_put_contents( $instance_dir . $new_grantsfile, $grants );
-  chmod( $instance_dir . $new_scriptfile, 0755 );
+  umask( 0077 );
+  file_put_contents( $instance_dir . $new_tokenfile, token_account_sql( $new_dbname, $new_dbuser, $new_dbpasswd ) );
+  umask( 0027 );
+  chmod( $instance_dir . $new_scriptfile, 0750 );
+  chmod( $instance_dir . $new_hintsfile,  0640 );
+  chmod( $instance_dir . $new_grantsfile, 0640 );
+  umask( $old_umask );
 
   echo <<<HTML
   <p>Step 1</p>
@@ -321,8 +348,15 @@ TEXT;
   global $output_dir;
   $instance_dir = $output_dir . $new_dbname . '/';
   $new_LIMSfile = $new_dbname . 'LIMS.sh';
+  $old_umask    = umask( 0027 );
   file_put_contents( $instance_dir . $new_LIMSfile, $setupLIMS );
-  chmod( $instance_dir . $new_LIMSfile, 0755 );
+  chmod( $instance_dir . $new_LIMSfile, 0750 );
+  umask( $old_umask );
+
+  // The database exists, so the files that carried its passwords are not needed any more
+  foreach ( array( $new_dbname . '.sh', $new_dbname . '_grants.sql', $new_dbname . '.txt', $new_dbname . '_token_accounts.sql' ) as $step1_file )
+    if ( is_file( $instance_dir . $step1_file ) )
+      @unlink( $instance_dir . $step1_file );
 
   echo <<<HTML
   <p>Step 2</p>
@@ -343,10 +377,10 @@ TEXT;
   <table cellspacing='0' cellpadding='3' class='text-left'>
     <tr><th>Database name:</th><td>$new_dbname</td></tr>
     <tr><th>Database user:</th><td>$new_dbuser</td></tr>
-    <tr><th>DB User Password:</th><td>$new_dbpasswd</td></tr>
+    <tr><th>DB User Password:</th><td>(not shown; see the database setup you ran)</td></tr>
     <tr><th>Server name:</th><td>$new_dbhost</td></tr>
     <tr><th>Global DB User:</th><td>$globaldbuser</td></tr>
-    <tr><th>Global DB password:</th><td>$globaldbpasswd</td></tr>
+    <tr><th>Global DB password:</th><td>(not shown)</td></tr>
     <tr><th>Global DB name:</th><td>$globaldbname</td></tr>
     <tr><th>Global DB host:</th><td>$globaldbhost</td></tr>
   </table>
@@ -387,7 +421,7 @@ function setup_DB( $metadataID )
     $$key = (empty($value)) ? "" : html_entity_decode( stripslashes( nl2br($value) ), ENT_COMPAT | ENT_HTML401 );
   }
 
-  $admin_pw_hash = MD5( $admin_pw );
+  $admin_pw_hash = admin_pw_hash( $admin_pw );
 
   // Now switch databases
   $link2 = mysqli_connect( $new_dbhost, $new_dbuser, $new_dbpasswd, $new_dbname )
@@ -405,6 +439,26 @@ function setup_DB( $metadataID )
   if ( $missing )
     die( "Error: $new_dbname has no " . implode( ', ', $missing ) . " table; load it with us3.sql from a 4.3.0"
        . " us3_sql checkout (\$sql_dir in config.php)" );
+
+  // Row versions: the sequence and table us3.sql loads, and both triggers on every table with the
+  // row-version columns, which the script loads last
+  $res = mysqli_query( $link2, "SELECT ( SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()"
+                             . " AND TABLE_NAME IN ( 'us3_row_version_seq', 'operationRecord' ) ),"
+                             . " ( SELECT COUNT(*) FROM information_schema.COLUMNS c WHERE c.TABLE_SCHEMA = DATABASE()"
+                             . " AND c.COLUMN_NAME = 'rowVersion' AND ( SELECT COUNT(*) FROM information_schema.TRIGGERS t"
+                             . " WHERE t.TRIGGER_SCHEMA = DATABASE() AND t.EVENT_OBJECT_TABLE = c.TABLE_NAME"
+                             . " AND t.TRIGGER_NAME IN ( CONCAT( c.TABLE_NAME, '_bi_version' ), CONCAT( c.TABLE_NAME, '_bu_version' ) ) ) < 2 ),"
+                             . " ( SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'rowVersion' )" );
+  $row = $res ? mysqli_fetch_row( $res ) : array( 0, 1, 0 );
+  if ( $row[0] < 2 || $row[1] > 0 || $row[2] == 0 )
+    die( "Error: $new_dbname has no row-version sequence or triggers; run the whole script from step 1, with"
+       . " us3_sql from a 4.3.0 checkout (\$sql_dir in config.php)" );
+
+  // These rows are made by newinst, for no person of the new instance
+  $client = 'lims/newinst ' . trim( (string) @file_get_contents( __DIR__ . '/VERSION' ) );
+  mysqli_query( $link2, "SET @US3_ACTING_ID = 0, @US3_ID = NULL, @US3_CLIENT = '"
+                      . mysqli_real_escape_string( $link2, substr( trim( $client ), 0, 64 ) ) . "'" )
+        or die( "Query failed : could not set the writer for $new_dbname<br />\n" . mysqli_error( $link2 ) );
 
   // The decoded values below go into SQL strings: an apostrophe (King's College) would
   // otherwise fail the insert after the database has been made
@@ -513,11 +567,9 @@ function setup_DB( $metadataID )
   mysqli_query($link2,$query) 
         or die("Query failed : $query<br />\n" . mysqli_error($link2));
 
-  // Add the us3 admins to this database, unless this site has opted out.
-  // True by default, so existing behavior is unchanged until a site admin
-  // sets it explicitly.
+  // Add the us3 admins to this database only when this site has opted in
   global $seed_developer_accounts;
-  if ( ! isset( $seed_developer_accounts ) || $seed_developer_accounts )
+  if ( isset( $seed_developer_accounts ) && $seed_developer_accounts === true )
     add_admins( $link2 );
 
   // Update status in metadata DB
@@ -532,118 +584,53 @@ function setup_DB( $metadataID )
 
 }
 
-// Function to add the us3 admins to the current database
+// Function to add the us3 admins to the current database. Opt-in ($seed_developer_accounts = true).
+// An account that already has one of the emails is left as it is and reported. The new accounts have
+// no usable password: each person sets one with the lost-password page.
+// Returns the emails that were skipped because they already had an account.
 function add_admins( $link2 )
 {
-  global $configs;
-  // Start queries
-  $md5_super  = $configs[ 'superuser' ][ 'md5' ];
-  $email_list = array();
-  $query  = "SELECT email FROM people ";
-  $result = mysqli_query( $link2, $query );
-  while ( list( $email ) = mysqli_fetch_array( $result ) )
-    $email_list[] = $email;
+  $accounts = array(
+    array( 'email' => 'demeler@gmail.com', 'fname' => 'Borries', 'lname' => 'Demeler', 'phone' => '406-285-1935',
+           'username' => 'us3demeler', 'level' => 4 ),
+    array( 'email' => 'alexsav.science@gmail.com', 'fname' => 'Alexey', 'lname' => 'Savelyev', 'phone' => '555-555-5555',
+           'username' => 'us3savelyev', 'level' => 5 ),
+    array( 'email' => 'emre.brookes@umontana.edu', 'fname' => 'Emre', 'lname' => 'Brookes', 'phone' => '406-203-0055',
+           'username' => 'us3brookes', 'level' => 4 ),
+  );
 
-  // Guard against possibility that one of us is the one requesting
-  if ( in_array( 'demeler@gmail.com', $email_list ) )
+  $skipped = array();
+  foreach ( $accounts as $a )
   {
-    $query  = "UPDATE people SET ";
-    $where  = "WHERE email   = 'demeler@gmail.com' ";
-  }
+    $email = mysqli_real_escape_string( $link2, $a['email'] );
+    $result = mysqli_query( $link2, "SELECT personID FROM people WHERE email = '$email'" );
+    if ( $result && mysqli_num_rows( $result ) > 0 )
+    {
+      $skipped[] = $a['email'];
+      echo "<p>Developer account {$a['email']} was not added: an account with that email already exists and was left as it is.</p>\n";
+      continue;
+    }
 
-  else
-  {
-    $guid   = uuid();
     $query  = "INSERT INTO people SET " .
-              "personGUID    = '$guid', " .
-              "email = 'demeler@gmail.com', ";
-    $where  = "";
-  }
-
-  $query   .= "fname         = 'Borries', " .
-              "lname         = 'Demeler', " .
+              "personGUID    = '" . uuid() . "', " .
+              "email         = '$email', " .
+              "fname         = '" . mysqli_real_escape_string( $link2, $a['fname'] ) . "', " .
+              "lname         = '" . mysqli_real_escape_string( $link2, $a['lname'] ) . "', " .
               "address       = '32 Campus Drive', " .
               "city          = 'Missoula', " .
               "state         = 'MT', " .
               "zip           = '59812', " .
               "country       = 'US', " .
-              "phone         = '406-285-1935', " .
-              "password      = '$md5_super', " .
+              "phone         = '" . mysqli_real_escape_string( $link2, $a['phone'] ) . "', " .
+              "password      = '__invalid__', " .
               "organization  = 'University of Montana', " .
-              "username      = 'us3demeler', " .
+              "username      = '" . mysqli_real_escape_string( $link2, $a['username'] ) . "', " .
               "activated     = 1, " .
-              "userlevel     = 4, " .
-              "userNamePAM   = 'demeler@gmail.com' " .
-              $where ;
-  $result   = mysqli_query( $link2, $query );
-  if ( ! $result )
-    echo "Query failed : $query\n" . mysqli_error($link2);
-
-  if ( in_array( 'alexsav.science@gmail.com', $email_list ) )
-  {
-    $query  = "UPDATE people SET ";
-    $where  = "WHERE email   = 'alexsav.science@gmail.com' ";
+              "userlevel     = " . (int) $a['level'] . ", " .
+              "userNamePAM   = '$email' ";
+    if ( ! mysqli_query( $link2, $query ) )
+      echo "Query failed : $query\n" . mysqli_error( $link2 );
   }
 
-  else
-  {
-    $guid   = uuid();
-    $query  = "INSERT INTO people SET " .
-              "personGUID    = '$guid', " .
-              "email = 'alexsav.science@gmail.com', ";
-    $where  = "";
-  }
-
-  $query   .= "fname         = 'Alexey', " .
-              "lname         = 'Savelyev', " .
-              "address       = '32 Campus Drive', " .
-              "city          = 'Missoula', " .
-              "state         = 'MT', " .
-              "zip           = '59812', " .
-              "country       = 'US', " .
-              "phone         = '555-555-5555', " .
-              "password      = '$md5_super', " .
-              "organization  = 'University of Montana', " .
-              "username      = 'us3savelyev', " .
-              "activated     = 1, " .
-              "userlevel     = 5, " .
-              "userNamePAM   = 'alexsav.science@gmail.com' " .
-              $where ;
-  $result = mysqli_query( $link2, $query );
-  if ( ! $result )
-    echo "Query failed : $query\n" . mysqli_error($link2);
-
-  if ( in_array( 'emre.brookes@umontana.edu', $email_list ) )
-  {
-    $query  = "UPDATE people SET ";
-    $where  = "WHERE email   = 'emre.brookes@umontana.edu' ";
-  }
-
-  else
-  {
-    $guid   = uuid();
-    $query  = "INSERT INTO people SET " .
-              "personGUID    = '$guid', " .
-              "email = 'emre.brookes@umontana.edu', ";
-    $where  = "";
-  }
-
-  $query   .= "fname         = 'Emre', " .
-              "lname         = 'Brookes', " .
-              "address       = '32 Campus Drive', " .
-              "city          = 'Missoula', " .
-              "state         = 'MT', " .
-              "zip           = '59812', " .
-              "country       = 'US', " .
-              "phone         = '406-203-0055', " .
-              "password      = '$md5_super', "  .
-              "organization  = 'University of Montana', " .
-              "username      = 'us3brookes', " .
-              "activated     = 1, " .
-              "userlevel     = 4, " .
-              "userNamePAM   = 'emre.brookes@umontana.edu' " .
-              $where ;
-  $result   = mysqli_query( $link2, $query );
-  if ( ! $result )
-    echo "Query failed : $query\n" . mysqli_error($link2);
+  return $skipped;
 }

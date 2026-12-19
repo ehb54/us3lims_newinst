@@ -52,7 +52,7 @@ if ( $base_overlay_mode &&
 
 $query  = "SELECT institution, dbuser, dbpasswd, dbhost, " .
           "secure_user, secure_pw, " .
-          "admin_fname, admin_lname, admin_email, admin_pw, lab_contact " .
+          "admin_fname, admin_lname, admin_email, lab_contact " .
           "FROM metadata " .
           "WHERE dbname = '$new_dbname' ";
 
@@ -78,7 +78,6 @@ list( $institution,
       $admin_fname,
       $admin_lname,
       $admin_email,
-      $admin_pw,
       $lab_contact )   = mysqli_fetch_array( $result );
 
 $today  = date("Y\/m\/d");
@@ -109,21 +108,13 @@ if ( $base_overlay_mode )
     'secure_user'    => $secure_user,
     'secure_pw'      => $secure_pw,
     'last_update'    => $today,
-    'copyright_date' => $year
-    // enable_GMP/enable_PAM deliberately NOT written here: they are
-    // optional overlay keys (us3_dbinst_config_overlay_optional_types(),
-    // dbinst's dbinst_config_loader.php) precisely so an instance can
-    // inherit whatever the v1 base configures unless an operator chooses
-    // to override it. A hardcoded `false` here would silently force every
-    // new instance off on a GMP- or PAM-enabled base. newinst has no
-    // creation-time choice for either (CONFIGURATION.md documents the
-    // manual edit as the only way to turn one on for a single instance);
-    // not writing the key at all is the only way to let an instance
-    // inherit the base's real value. Unlike this path, the legacy
-    // generator just below has no base to inherit from at all -- its own
-    // hardcoded false is that format's only sensible default, not a
-    // precedent to copy here.
-  );
+    'copyright_date' => $year,
+    // The pages connect as the restricted web account; dbusername and dbpasswd stay the instance owner's.
+    'web_dbusername' => $new_dbuser . '_web',
+    // Same derivation as us3_sql's tools/web_runtime_account.sh, dbutils' web_account_password() and the playbooks' overlay-web-account.php.
+    'web_dbpasswd'   => substr( hash_hmac( 'sha256', "us3-web:$new_dbname", $new_dbpasswd ), 0, 32 ),
+    // enable_GMP and enable_PAM are not written, so the instance inherits the base's values.
+  ) + token_config_values( $new_dbname, $new_dbuser, $new_dbpasswd );
 
   $written = us3_newinst_write_base_overlay(
     $new_dbname, $overlay_values, $config_root, $dbinst_dir );
@@ -148,7 +139,8 @@ $v = array_map( function( $s ) { return var_export( (string) $s, true ); }, arra
   'data_dir'       => "$dest_path$new_dbname/data/",
   'last_update'    => $today,
   'copyright_date' => $year,
-  'site_author'    => instance_site_author( isset( $site_author ) ? $site_author : '' ) ) );
+  'site_author'    => instance_site_author( isset( $site_author ) ? $site_author : '' ) )
+  + token_config_values( $new_dbname, $new_dbuser, $new_dbpasswd ) );
 
 // create config.php script
 $text = <<<TEXT
@@ -160,7 +152,9 @@ $text = <<<TEXT
 
 // No exec(): SELinux denies httpd_t a shell, which left \$cfgfile empty.
 \$us3pwentry         = function_exists( 'posix_getpwnam' ) ? posix_getpwnam( 'us3' ) : false;
-\$cfgfile            = ( \$us3pwentry ? \$us3pwentry['dir'] : '/home/us3' ) . '/lims/.us3lims.ini';
+\$cfgfile            = ( \$us3pwentry ? \$us3pwentry['dir'] : '/home/us3' ) . '/lims/.us3lims-web.ini';
+if ( ! is_readable( \$cfgfile ) )
+  \$cfgfile         = ( \$us3pwentry ? \$us3pwentry['dir'] : '/home/us3' ) . '/lims/.us3lims.ini';
 \$configs            = parse_ini_file( \$cfgfile, true );
 \$org_name           = 'UltraScan3 LIMS portal';
 \$org_site           = {$v['org_site']};
@@ -181,6 +175,12 @@ $text = <<<TEXT
 // Secure user credentials
 \$secure_user        = {$v['secure_user']}; # the secure username that UltraScan3 uses
 \$secure_pw          = {$v['secure_pw']};   # the secure password that UltraScan3 uses
+
+// Session token accounts: the issuer and the save executable
+\$lims_token_issuer_user     = {$v['lims_token_issuer_user']};
+\$lims_token_issuer_password = {$v['lims_token_issuer_password']};
+\$token_save_user            = {$v['token_save_user']};
+\$token_save_password        = {$v['token_save_password']};
 
 // Global DB
 \$globaldbuser       = 'gfac';  # the name of the MySQL user
